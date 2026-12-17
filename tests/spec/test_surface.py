@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 import yaml
 
+from refract.ir.types import ListType, ScalarType
 from refract.spec import CONTRACT_PATH, SpecError, SurfaceContract, load_surface_contract
 
 Edit = Callable[[dict[str, Any]], None]
@@ -63,10 +64,16 @@ def test_the_bundled_envelopes_and_naming():
     contract = load_surface_contract()
     assert [key.name for key in contract.error.keys] == ["kind", "message", "hint"]
     assert [key.name for key in contract.listing.keys] == ["items", "truncated", "next", "total"]
-    assert contract.listing.continue_option == "--next"
+    assert contract.listing.keys[0].type == ListType(item=ScalarType(scalar="any"))
+    assert contract.listing.envelope_in == ("json", "yaml")
+    assert {option.name: option.taken_by for option in contract.listing.options} == {
+        "--limit": ("listing", "capped_list"),
+        "--all": ("listing", "capped_list"),
+        "--next": ("listing",),
+    }
     assert contract.naming.synonyms["remove"] == "delete"
     assert "download" in contract.naming.file_verbs
-    assert contract.naming.one_object_verbs == ("get",)
+    assert contract.naming.one_object_operations == ("get",)
 
 
 @pytest.mark.parametrize(
@@ -89,6 +96,7 @@ def test_the_bundled_envelopes_and_naming():
             "global option flags repeat",
         ),
         (lambda raw: raw["formats"].update(default="toml"), "default format 'toml'"),
+        (lambda raw: raw["formats"].update(default="yaml"), "'yaml' is not a required one"),
         (
             lambda raw: raw["formats"]["names"].append(
                 {"name": "json", "required": False, "meaning": "x"}
@@ -104,10 +112,20 @@ def test_the_bundled_envelopes_and_naming():
             lambda raw: raw["listing"]["keys"].append(raw["listing"]["keys"][0]),
             "listing envelope keys repeat",
         ),
+        (lambda raw: raw["listing"]["keys"][0].update(type="array"), "unknown neutral type"),
+        (
+            lambda raw: raw["listing"]["options"].append(raw["listing"]["options"][0]),
+            "listing options repeat",
+        ),
+        (lambda raw: raw["listing"]["options"][0].update(taken_by=[]), "taken_by"),
+        (lambda raw: raw["listing"].update(envelope_in=["toml"]), "listing envelope names unknown"),
         (lambda raw: raw["naming"]["file_verbs"].append("get"), "verbs repeat"),
         (lambda raw: raw["naming"]["synonyms"].update(get="list"), "synonyms that are also verbs"),
         (lambda raw: raw["naming"]["synonyms"].update(fetch="obtain"), "point at no verb"),
-        (lambda raw: raw["naming"].update(one_object_verbs=["fetch"]), "one-object verbs"),
+        (
+            lambda raw: raw["naming"].update(one_object_operations=["fetch"]),
+            "one-object operations",
+        ),
     ],
 )
 def test_a_malformed_contract_is_refused(tmp_path: Path, edit: Edit, message: str):
@@ -123,6 +141,12 @@ def test_a_contract_that_is_not_a_mapping_is_refused(tmp_path: Path):
         load_surface_contract(path)
 
 
-def test_the_contract_ships_inside_the_package():
+def test_the_contract_sits_in_the_package_source():
+    # The source tree only: the wheel takes src/refract whole (pyproject.toml, hatch packages).
     assert CONTRACT_PATH.parent.name == "spec"
     assert CONTRACT_PATH.is_file()
+
+
+def test_a_loaded_contract_validates_again_from_its_dump():
+    contract = load_surface_contract()
+    assert SurfaceContract.model_validate(contract.model_dump()) == contract

@@ -10,9 +10,10 @@ from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from refract.spec.loader import SpecError, _read_mapping
+from refract.ir.types import NeutralType
+from refract.spec.loader import SpecError, parse_neutral_type, read_mapping
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -23,6 +24,8 @@ CONTRACT_PATH = Path(__file__).with_name("surface.yaml")
 
 _WORD = r"^[a-z][a-z0-9_]*$"
 _LONG_OPTION = r"^--[a-z][a-z0-9-]*$"
+
+Takes = Literal["flag", "count", "value", "values"]
 
 
 def _require_unique(label: str, values: Iterable[object]) -> None:
@@ -51,12 +54,16 @@ class ExitCode(_Node):
 
 
 class GlobalOption(_Node):
-    """An option every command takes; ``position: root`` only before the command."""
+    """An option of the whole CLI; a command may own an option under one of its names instead.
+
+    ``position: anywhere``: the root and every command take it. ``position: root``: the root
+    takes it, before the command; a command may take it too.
+    """
 
     name: str = Field(pattern=_WORD)
     long: str = Field(pattern=_LONG_OPTION)
     short: str | None = Field(default=None, pattern=r"^-[A-Za-z]$")
-    takes: Literal["flag", "count", "value", "values"]
+    takes: Takes
     position: Literal["anywhere", "root"]
     required: bool
     meaning: str
@@ -78,6 +85,8 @@ class Formats(_Node):
         _require_unique("format names", names)
         if self.default not in names:
             raise ValueError(f"default format {self.default!r} is not one of {names}")
+        if not next(entry for entry in self.names if entry.name == self.default).required:
+            raise ValueError(f"default format {self.default!r} is not a required one")
         return self
 
 
@@ -85,9 +94,19 @@ class EnvelopeKey(_Node):
     """One key of a JSON envelope; it is always present, ``null`` only when ``nullable``."""
 
     name: str = Field(pattern=_WORD)
-    type: Literal["string", "integer", "boolean", "array"]
+    type: NeutralType
     nullable: bool = False
     meaning: str
+
+    @field_validator("type", mode="before")
+    @classmethod
+    def _neutral(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        try:
+            return parse_neutral_type(value)
+        except SpecError as error:
+            raise ValueError(str(error)) from error
 
 
 class ErrorEnvelope(_Node):
@@ -104,17 +123,29 @@ class ErrorEnvelope(_Node):
         return self
 
 
-class ListingEnvelope(_Node):
-    """The object a listing prints in a structured format, and the options that page it."""
+class ListingOption(_Node):
+    """An option that pages a listing; ``taken_by`` names the commands that take it."""
 
+    name: str = Field(pattern=_LONG_OPTION)
+    takes: Takes
+    taken_by: tuple[Literal["listing", "capped_list"], ...] = Field(min_length=1)
+    meaning: str
+
+
+class ListingEnvelope(_Node):
+    """The object a listing prints under the formats of ``envelope_in``, and its options.
+
+    The other formats print the items alone.
+    """
+
+    envelope_in: tuple[str, ...]
     keys: tuple[EnvelopeKey, ...]
-    continue_option: str = Field(pattern=_LONG_OPTION)
-    all_option: str = Field(pattern=_LONG_OPTION)
-    limit_option: str = Field(pattern=_LONG_OPTION)
+    options: tuple[ListingOption, ...]
 
     @model_validator(mode="after")
     def _unique_keys(self) -> Self:
         _require_unique("listing envelope keys", (key.name for key in self.keys))
+        _require_unique("listing options", (option.name for option in self.options))
         return self
 
 
@@ -127,7 +158,7 @@ class Naming(_Node):
     resource: Literal["plural"]
     verbs: tuple[str, ...]
     file_verbs: tuple[str, ...]
-    one_object_verbs: tuple[str, ...]
+    one_object_operations: tuple[str, ...]
     synonyms: dict[str, str]
 
     @model_validator(mode="after")
@@ -138,8 +169,8 @@ class Naming(_Node):
             raise ValueError(f"synonyms that are also verbs: {clashing}")
         if unknown := sorted(set(self.synonyms.values()) - set(known)):
             raise ValueError(f"synonyms point at no verb: {unknown}")
-        if unknown := sorted(set(self.one_object_verbs) - set(known)):
-            raise ValueError(f"one-object verbs that are no verb: {unknown}")
+        if unknown := sorted(set(self.one_object_operations) - set(known)):
+            raise ValueError(f"one-object operations that are no verb: {unknown}")
         return self
 
 
@@ -172,6 +203,8 @@ class SurfaceContract(_Node):
         formats = {output_format.name for output_format in self.formats.names}
         if unknown := sorted(set(self.error.json_in) - formats):
             raise ValueError(f"error envelope names unknown formats: {unknown}")
+        if unknown := sorted(set(self.listing.envelope_in) - formats):
+            raise ValueError(f"listing envelope names unknown formats: {unknown}")
         return self
 
 
@@ -181,7 +214,7 @@ def load_surface_contract(path: Path = CONTRACT_PATH) -> SurfaceContract:
     >>> load_surface_contract().exit_codes[3].name
     'not_found'
     """
-    raw = _read_mapping(path)
+    raw = read_mapping(path)
     try:
         return SurfaceContract.model_validate(raw)
     except ValidationError as error:

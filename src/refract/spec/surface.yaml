@@ -48,7 +48,13 @@ exit_codes:
     meaning: "a listing cannot go on from its token any more: start it again"
 
 # ycli: src/ycli/cli/global_options.py:37-44 (either side of the command),
-# src/ycli/cli/typedefs.py:33-86 (names and help), src/ycli/cli/app.py:101-126 (root only)
+# src/ycli/cli/typedefs.py:33-86 (names and help), src/ycli/cli/app.py:101-126 (root only).
+# `anywhere`: the root and every command take it, before or after the command. `root`: the root
+# takes it, before the command; a command may take it too (ycli's do not).
+# A command may own an option under a global option's long or short name; that command then does
+# not take the global option, and the root still does (src/ycli/cli/global_options.py:8-10 and
+# 91-104: `--field/-F` in src/ycli/yandex/tracker/entities/cli.py:386, `--format` in
+# src/ycli/yandex/forms/answers/cli.py:159).
 global_options:
   - name: format
     long: --format
@@ -88,7 +94,8 @@ global_options:
     takes: value
     position: anywhere
     required: false
-    meaning: a JSON object laid under the request body; -F and the command's own flags win over it
+    meaning: "a JSON object, or YAML in a .yaml or .yml file, laid under the request body; -F and
+      the command's own flags win over it"
   - name: verbose
     long: --verbose
     short: -v
@@ -103,7 +110,8 @@ global_options:
     required: true
     meaning: print the installed version and exit
 
-# ycli: src/ycli/cli/formats.py:6-16; auto: src/ycli/cli/output.py:196-209
+# ycli: src/ycli/cli/formats.py:6-16; auto: src/ycli/cli/output.py:196-209. The default is a
+# required format.
 formats:
   default: auto
   names:
@@ -129,11 +137,19 @@ error:
     - {name: hint, type: string, nullable: true, meaning: "the next step, or null when there is none"}
   extra_keys: allowed
 
-# ycli: src/ycli/yandex/models.py:434-455 (Listed), src/ycli/cli/output.py:59-65 and 506-518
-# (printed as it is; where it stopped goes to stderr), src/ycli/cli/typedefs.py:20-31 (options)
+# ycli: src/ycli/yandex/models.py:434-455 (Listed); src/ycli/cli/output.py:59-65 (json and yaml
+# print the envelope as it is), 124-126 and 238-247 (pretty and ndjson print the items alone, as
+# the other formats do), 506-518 (where it stopped goes to stderr); src/ycli/cli/typedefs.py:20-31.
+# Key types are refract's neutral types (docs/design.md section 2). A key is always printed, so
+# `nullable` says it may be null; refract's `optional` would also let it be left out.
+# `taken_by` says which commands take an option: `listing`, a command whose result is the
+# envelope and that stops at a limit (ycli's 47 `Listing[...]` commands); `capped_list`, a command
+# that stops a plain list at a limit and cannot go on (src/ycli/yandex/wiki/comments/cli.py:58-63).
+# A command that never stops short takes none of them.
 listing:
+  envelope_in: [json, yaml]
   keys:
-    - {name: items, type: array, meaning: the items given}
+    - {name: items, type: "list<any>", meaning: the items given}
     - {name: truncated, type: boolean, meaning: "whether the listing stopped at the limit; next goes on"}
     - name: next
       type: string
@@ -143,15 +159,30 @@ listing:
       type: integer
       nullable: true
       meaning: how many items the whole listing has, where the service says
-  continue_option: --next
-  all_option: --all
-  limit_option: --limit
+  options:
+    - name: --limit
+      takes: value
+      taken_by: [listing, capped_list]
+      meaning: how many items to give at most
+    - name: --all
+      takes: flag
+      taken_by: [listing, capped_list]
+      meaning: "give every item, past the limit"
+    - name: --next
+      takes: value
+      taken_by: [listing]
+      meaning: "go on from where an earlier run stopped, with the `next` it printed"
 
 # ycli: docs/conventions/resources.md:511-567 (section 7); the synonyms as code holds them:
-# tests/architecture/test_arch1.py:428-435; an operation named by a verb of `one_object_verbs`
-# returns one object, never a listing: tests/architecture/test_arch1.py:447-453. A project declares by name each verb that is its API's
-# own, each command of no resource (doctor, a raw call) and each resource noun that names one
-# thing or a mass (me, history), which ycli's code has beside its plural nouns.
+# tests/architecture/test_arch1.py:428-435. An operation named exactly as one of
+# `one_object_operations`, with no parts and no qualifier, returns one object, never a list or a
+# listing: tests/architecture/test_arch1.py:448-454. ycli's docs extend that to a `get` with parts
+# (resources.md:537-542) and want the part an operation acts on plural (resources.md:525); both are
+# held by review there, so the contract asks neither.
+# `resource: plural` is the contract's own (docs/design.md section 18): ycli's tree has singular
+# resources too. A project declares by name each verb that is its API's own, each command of no
+# resource (doctor, a raw call) and each resource noun that names one thing or a mass (me,
+# history).
 naming:
   command: "<program> [<service>] <resource> <operation>"
   operation: "[parts-]verb[-qualifier]"
@@ -159,5 +190,5 @@ naming:
   resource: plural
   verbs: [get, list, search, suggest, count, create, update, set, delete, clear]
   file_verbs: [upload, download, attach, import, export]
-  one_object_verbs: [get]
+  one_object_operations: [get]
   synonyms: {add: create, remove: delete, edit: update, modify: update, patch: update, query: search}

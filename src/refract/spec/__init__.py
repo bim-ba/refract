@@ -1,4 +1,5 @@
-"""Spec-validation layer: parse+validate resource.yaml / client.yaml -> frozen neutral IR."""
+"""Spec-validation layer: resource.yaml / client.yaml -> frozen neutral IR, and the CLI surface
+contract surface.yaml -> a validated SurfaceContract."""
 
 from refract.spec.loader import SpecError, SpecLoader, parse_neutral_type
 from refract.spec.surface import CONTRACT_PATH, SurfaceContract, load_surface_contract

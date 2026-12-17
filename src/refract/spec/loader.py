@@ -21,7 +21,7 @@ from refract.spec import schema
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["SpecError", "SpecLoader", "parse_neutral_type"]
+__all__ = ["SpecError", "SpecLoader", "parse_neutral_type", "read_mapping"]
 
 _SCALARS = frozenset({"string", "integer", "number", "boolean", "any"})
 
@@ -404,7 +404,7 @@ def _client_config(spec: schema.ClientConfigSpec) -> ir.ClientConfig:
     )
 
 
-def _read_mapping(path: Path) -> dict:
+def read_mapping(path: Path) -> dict:
     """Read + YAML-parse `path`, asserting a mapping top level (shared by both entry points)."""
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -420,7 +420,7 @@ class SpecLoader:
 
     @staticmethod
     def load(path: Path) -> ir.Resource:
-        raw = _read_mapping(path)
+        raw = read_mapping(path)
         try:
             spec = schema.ResourceSpec.model_validate(raw)
         except ValidationError as error:
@@ -432,7 +432,7 @@ class SpecLoader:
 
     @staticmethod
     def load_client_config(path: Path) -> ir.ClientConfig:
-        raw = _read_mapping(path)
+        raw = read_mapping(path)
         try:
             spec = schema.ClientConfigSpec.model_validate(raw)
         except ValidationError as error:
@@ -443,7 +443,7 @@ class SpecLoader:
     def load_shared_models(path: Path) -> tuple[ir.Model, ...]:
         """Load `_models.yaml` - models shared across every resource in an API. Reuses
         `_synthesize_discriminators` so a shared discriminated union is also tag-synthesized."""
-        raw = _read_mapping(path)
+        raw = read_mapping(path)
         try:
             spec = schema.SharedModelsSpec.model_validate(raw)
         except ValidationError as error:

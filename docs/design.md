@@ -227,13 +227,17 @@ ycli then: depend on refract (git dep initially), a `specs/` tree, `refract gene
 what a command-line client shows a script or an agent: the exit-code table, the global options
 (names, short flags, what they take, where they go), the output formats and the default, the error
 envelope (`kind`, `message`, `hint` on stderr, JSON under `json` and `ndjson`), the listing envelope
-(`items`, `truncated`, `next`, `total` and the `--next`/`--all`/`--limit` options) and the naming
-rule (`<resource> [parts-]verb[-qualifier]`, the standard and file verbs, `get` returning one
-object, the banned synonyms). It is derived from ycli at the commit in its `reference`, each
-section naming its ycli source. A project vendors the file with the refract commit it came from
-and tests its real CLI against it, listing each deliberate departure with its reason; `version`
-changes when a key changes meaning.
+(`items`, `truncated`, `next`, `total`, printed under `json` and `yaml`; the `--limit`, `--all` and
+`--next` options and which commands take each) and the naming rule
+(`<resource> [parts-]verb[-qualifier]`, the standard and file verbs, an operation named exactly
+`get` returning one object, the banned synonyms). Envelope key types are the neutral types of
+section 2. It is derived from ycli at the commit in its `reference`, each section naming its ycli
+source. A project vendors the file with the refract commit it came from and tests its real CLI
+against it, listing each deliberate departure with its reason; `version` changes when a key changes
+meaning.
 `required: false` marks what a CLI may lack, but if it has it, it keeps the name and the meaning.
+A command may own an option under a global option's name, as ycli's do; that command then does not
+take the global option.
 The shared core that would make such a test unnecessary waits until refract builds one.
 
 Where ycli's code and docs disagree, the contract follows the code:
@@ -242,7 +246,13 @@ Where ycli's code and docs disagree, the contract follows the code:
   has three more, and `9 stale` belongs to every listing that goes on from a token, not to sync.
 - The root help and `exit_codes.py` send the reader to the README for the exit codes; the table is in
   `docs/en/reference/configuration.md`.
-- `docs/conventions/resources.md` asks for plural resource nouns; the command tree also has nouns
-  naming one thing or a mass (`me`, `worklog`, `history`), so the contract has a project declare each.
-- ycli prints an error as text lines (`Error:`, `Hint:`) in every format and has no `kind`; the JSON
-  envelope is the contract's own addition, not taken from ycli.
+
+What the contract adds to ycli, held by neither its code nor its docs:
+- Plural resource nouns. ycli's `docs/conventions/resources.md` asks a plural only of the part an
+  operation acts on, and its tree has resources naming one thing or a mass (`me`, `worklog`,
+  `history`), so the contract has a project declare each such noun.
+- The JSON error envelope. ycli prints an error as text lines (`Error:`, `Hint:`) in every format
+  and has no `kind`.
+
+What ycli's docs ask beyond its code, and the contract leaves out: a `get` with parts returning one
+object, and the part an operation acts on being plural; ycli holds both by review.
