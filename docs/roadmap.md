@@ -30,6 +30,7 @@ declared path params) · **#8** (architecture question: SDK as the base, CLI/MCP
 | CLI: group + passthrough command, plus **Assembled writes** (flat options → nested body) | `cli.py` | me.get, priorities create/edit |
 | Tests: responses-stubbed auto-suite (client/cli/mcp + `require_found` guards) — **multi-op** (iterates every tests-bearing operation) | `tests.py` | me, priorities |
 | `refract generate --write/--check` drift gate + **data-presence surface-gating** | `generate.py`, `cli.py` | 15 files |
+| **CLI surface contract** (`surface.yaml`: exit codes, global options, formats, error and listing envelopes, naming) + its validating loader | `spec/surface.py` | ycli's table, vendored by consumer CLIs (`design.md` §18) |
 
 ## Backlog / deferred debt
 
