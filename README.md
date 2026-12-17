@@ -111,7 +111,7 @@ Neither `resource.yaml` example in the repo yet uses `oneOf`/discriminated union
 src/refract/
 ├── cli.py                  # `refract` Typer entry point (generate --write / --check)
 ├── generation.py           # the driver: resolve a backend, render each resource + its glue
-├── spec/                   # resource.yaml / client.yaml loading and validation
+├── spec/                   # resource.yaml / client.yaml loading; surface.yaml, the CLI surface contract
 ├── ir/                     # the typed intermediate representation (auth, client, model, types)
 ├── runtime/                # what generated code imports at run time (auth, base, request, session)
 └── emitters/

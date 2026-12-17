@@ -1,0 +1,163 @@
+# The CLI surface contract: what a command-line client shows a script or an agent - its exit
+# codes, global options, output formats, error and listing envelopes, and how it names commands.
+#
+# A project vendors this file with the refract commit it came from and holds its real CLI to it
+# with a test; every deliberate departure is listed in that test with its reason. `required: false`
+# marks what a CLI may lack; a CLI that has it uses these names and this meaning.
+#
+# Derived from ycli, the reference; the ycli source of each section is named above it. Where ycli's
+# docs and code disagree the code wins (docs/design.md section 18 lists each case).
+version: 1
+reference:
+  project: ycli
+  url: https://github.com/bim-ba/ycli
+  commit: 9ff1090
+
+# ycli: src/ycli/cli/exit_codes.py:10-22, mapped from errors in src/ycli/cli/errors.py:68-99
+exit_codes:
+  - {code: 0, name: ok, required: true, meaning: the command succeeded}
+  - code: 1
+    name: failure
+    required: true
+    meaning: "any other failure: a request the service rejected, an unmapped error"
+  - code: 2
+    name: usage
+    required: true
+    meaning: "a bad command line or an invalid configuration: nothing was sent"
+  - {code: 3, name: not_found, required: true, meaning: the service answered that it is not found}
+  - code: 4
+    name: auth
+    required: true
+    meaning: "the service refused the credentials or the access, or there are none"
+  - {code: 5, name: rate_limited, required: true, meaning: the service is rate limiting and retries ran out}
+  - code: 6
+    name: transient
+    required: true
+    meaning: "a server failure, a timeout or a lost connection: worth trying again later"
+  - code: 7
+    name: changes
+    required: false
+    meaning: "nothing failed: with --exit-code, a comparison found something to push"
+  - code: 8
+    name: diverged
+    required: false
+    meaning: a local file and its remote object went apart, or the object is gone
+  - code: 9
+    name: stale
+    required: false
+    meaning: "a listing cannot go on from its token any more: start it again"
+
+# ycli: src/ycli/cli/global_options.py:37-44 (either side of the command),
+# src/ycli/cli/typedefs.py:33-86 (names and help), src/ycli/cli/app.py:101-126 (root only)
+global_options:
+  - name: format
+    long: --format
+    short: -o
+    takes: value
+    position: anywhere
+    required: true
+    meaning: the output format, one of `formats`
+  - name: "yes"
+    long: --yes
+    short: -y
+    takes: flag
+    position: anywhere
+    required: true
+    meaning: do not ask before an operation that deletes data or grants access
+  - name: dry_run
+    long: --dry-run
+    takes: flag
+    position: anywhere
+    required: true
+    meaning: "do not send a write: print the request it would send instead; reads still run"
+  - name: profile
+    long: --profile
+    takes: value
+    position: anywhere
+    required: false
+    meaning: use the credentials saved under this name
+  - name: field
+    long: --field
+    short: -F
+    takes: values
+    position: anywhere
+    required: false
+    meaning: "set a field of the request body, key=value; repeatable"
+  - name: body_file
+    long: --body-file
+    takes: value
+    position: anywhere
+    required: false
+    meaning: a JSON object laid under the request body; -F and the command's own flags win over it
+  - name: verbose
+    long: --verbose
+    short: -v
+    takes: count
+    position: root
+    required: true
+    meaning: "log to stderr: -v shows the requests, -vv adds debug detail"
+  - name: version
+    long: --version
+    takes: flag
+    position: root
+    required: true
+    meaning: print the installed version and exit
+
+# ycli: src/ycli/cli/formats.py:6-16; auto: src/ycli/cli/output.py:196-209
+formats:
+  default: auto
+  names:
+    - {name: auto, required: true, meaning: "pretty on a terminal, json when piped"}
+    - {name: json, required: true, meaning: "the result as JSON, one line on a pipe"}
+    - {name: yaml, required: false, meaning: the result as block YAML}
+    - {name: pretty, required: true, meaning: a table for a person}
+    - {name: csv, required: false, meaning: "a table, a column for each field the item declares"}
+    - {name: markdown, required: false, meaning: "a table, a column for each field the item declares"}
+    - {name: ndjson, required: true, meaning: "one item on a line; a result that is one object is one line"}
+    - {name: name, required: false, meaning: "the identifier of each item on a line"}
+
+# ycli: src/ycli/cli/errors.py:42-65 (message and hint), src/ycli/yandex/errors.py:188-218 (the
+# hint), src/ycli/cli/app.py:155-159 (stderr, then the exit code). ycli prints the two as text
+# lines in every format and has no `kind`; the JSON object under `json_in` is this contract's own,
+# so a script reads a failure as it reads a result.
+error:
+  stream: stderr
+  json_in: [json, ndjson]
+  keys:
+    - {name: kind, type: string, meaning: "the kind of failure, a snake_case word"}
+    - {name: message, type: string, meaning: what failed}
+    - {name: hint, type: string, nullable: true, meaning: "the next step, or null when there is none"}
+  extra_keys: allowed
+
+# ycli: src/ycli/yandex/models.py:434-455 (Listed), src/ycli/cli/output.py:59-65 and 506-518
+# (printed as it is; where it stopped goes to stderr), src/ycli/cli/typedefs.py:20-31 (options)
+listing:
+  keys:
+    - {name: items, type: array, meaning: the items given}
+    - {name: truncated, type: boolean, meaning: "whether the listing stopped at the limit; next goes on"}
+    - name: next
+      type: string
+      nullable: true
+      meaning: "an opaque token; the same command given it with --next goes on; null at the end"
+    - name: total
+      type: integer
+      nullable: true
+      meaning: how many items the whole listing has, where the service says
+  continue_option: --next
+  all_option: --all
+  limit_option: --limit
+
+# ycli: docs/conventions/resources.md:511-567 (section 7); the synonyms as code holds them:
+# tests/architecture/test_arch1.py:428-435; an operation named by a verb of `one_object_verbs`
+# returns one object, never a listing: tests/architecture/test_arch1.py:447-453. A project declares by name each verb that is its API's
+# own, each command of no resource (doctor, a raw call) and each resource noun that names one
+# thing or a mass (me, history), which ycli's code has beside its plural nouns.
+naming:
+  command: "<program> [<service>] <resource> <operation>"
+  operation: "[parts-]verb[-qualifier]"
+  separator: "-"
+  resource: plural
+  verbs: [get, list, search, suggest, count, create, update, set, delete, clear]
+  file_verbs: [upload, download, attach, import, export]
+  one_object_verbs: [get]
+  synonyms: {add: create, remove: delete, edit: update, modify: update, patch: update, query: search}
